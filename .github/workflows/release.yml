@@ -1,0 +1,52 @@
+name: Build & release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Stamp version from tag
+        shell: pwsh
+        run: |
+          $v = "${{ github.ref_name }}".TrimStart("v")
+          (Get-Content medialab/config.py) -replace 'APP_VERSION = ".*"', "APP_VERSION = `"$v`"" | Set-Content medialab/config.py
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt pyinstaller
+
+      - name: Get ffmpeg
+        shell: pwsh
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip' -OutFile ffmpeg.zip
+          Expand-Archive ffmpeg.zip -DestinationPath ffmpeg_tmp
+          $d = Get-ChildItem ffmpeg_tmp -Directory | Select-Object -First 1
+          New-Item -ItemType Directory -Force ffmpeg\bin | Out-Null
+          Copy-Item "$($d.FullName)\bin\ffmpeg.exe","$($d.FullName)\bin\ffprobe.exe" ffmpeg\bin
+          Copy-Item "$($d.FullName)\LICENSE" ffmpeg\LICENSE.txt
+
+      - name: Build
+        run: pyinstaller --noconfirm --clean --windowed --name Studio124MediaLab --icon assets\icon.ico --add-data "assets;assets" main.py
+
+      - name: Package
+        shell: pwsh
+        run: |
+          Copy-Item ffmpeg dist\Studio124MediaLab\ffmpeg -Recurse
+          Compress-Archive dist\Studio124MediaLab\* Studio124MediaLab-win64.zip
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: Studio124MediaLab-win64.zip
+          generate_release_notes: true
