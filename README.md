@@ -11,8 +11,8 @@ wrap them in Studio 124 title cards, and hand customers a polished, branded deli
 **Updates:** the app checks for new releases when it opens. Click **Update to x.y.z** in the header
 (or Settings → Check for updates); it downloads, swaps its files and restarts. Settings are kept.
 
-Releasing (for developers): push a tag like `v1.2.1`; GitHub Actions builds the Windows app and
-publishes the release automatically.
+Releasing (for developers): bump APP_VERSION in medialab/config.py, add a CHANGELOG entry and push to
+main. GitHub Actions builds the Windows app and publishes the release automatically.
 
 ### Build it yourself (optional)
 

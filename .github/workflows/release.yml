@@ -1,14 +1,41 @@
 name: Build & release
 
+# Publishes a new release whenever APP_VERSION in medialab/config.py changes on main.
+# (Pushing a tag like v1.5.0 also works.)
 on:
   push:
+    branches: [main]
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      exists: ${{ steps.v.outputs.exists }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else
+            v=$(python3 -c "import re;print(re.search(r'APP_VERSION = \"(.+?)\"', open('medialab/config.py').read()).group(1))"); fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if gh release view "v$v" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "exists=true" >> "$GITHUB_OUTPUT"; else echo "exists=false" >> "$GITHUB_OUTPUT"; fi
+          echo "Version $v"
+
   windows:
+    needs: check
+    if: needs.check.outputs.exists == 'false'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -17,10 +44,10 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Stamp version from tag
+      - name: Stamp version
         shell: pwsh
         run: |
-          $v = "${{ github.ref_name }}".TrimStart("v")
+          $v = "${{ needs.check.outputs.version }}"
           (Get-Content medialab/config.py) -replace 'APP_VERSION = ".*"', "APP_VERSION = `"$v`"" | Set-Content medialab/config.py
 
       - name: Install dependencies
@@ -46,7 +73,22 @@ jobs:
           Copy-Item ffmpeg dist\Studio124MediaLab\ffmpeg -Recurse
           Compress-Archive dist\Studio124MediaLab\* Studio124MediaLab-win64.zip
 
+      - name: Release notes from changelog
+        shell: pwsh
+        run: |
+          $v = "${{ needs.check.outputs.version }}"
+          $lines = Get-Content CHANGELOG.md
+          $out = @(); $on = $false
+          foreach ($l in $lines) {
+            if ($l -match '^## ') { if ($on) { break }; if ($l -eq "## $v") { $on = $true; continue } }
+            if ($on) { $out += $l }
+          }
+          ($out -join "`n").Trim() | Set-Content notes.md
+
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ needs.check.outputs.version }}
+          name: Studio 124 Media Lab ${{ needs.check.outputs.version }}
+          body_path: notes.md
+          target_commitish: ${{ github.sha }}
           files: Studio124MediaLab-win64.zip
-          generate_release_notes: true
